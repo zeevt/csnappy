@@ -5,6 +5,7 @@
 #include <sys/mman.h>
 #include <signal.h>
 #include "csnappy.h"
+#include "csnappy_internal.h"
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS MAP_ANON
 #endif
@@ -175,6 +176,39 @@ int do_selftest_decompression(void)
 	uint32_t n;
 	uint32_t ilen = PAGE_SIZE + 100;
 	uint32_t olen = csnappy_max_compressed_length(ilen);
+#if !(defined(__arm__) && !defined(ARCH_ARM_HAVE_UNALIGNED))
+	/* Large literal lengths must be checked against the input unsigned. */
+	static const char literals[][5] = {
+		"\xfc\xff\xff\xff\x7f", /* 0x80000000 bytes */
+		"\xfc\x00\x00\x00\x80", /* 0x80000001 bytes */
+		"\xfc\xfe\xff\xff\xff"  /* 0xffffffff bytes */
+	};
+	char literal_output[1];
+	unsigned int literal_index;
+	for (literal_index = 0;
+	     literal_index < sizeof(literals) / sizeof(literals[0]);
+	     literal_index++) {
+		uint32_t literal_olen = sizeof(literal_output);
+		ret = csnappy_decompress_noheader(literals[literal_index],
+			sizeof(literals[0]), literal_output, &literal_olen);
+		if (ret != CSNAPPY_E_DATA_MALFORMED) {
+			fprintf(stderr, "large literal %u returned %d, expected %d.\n",
+				literal_index, ret, CSNAPPY_E_DATA_MALFORMED);
+			return EXIT_FAILURE;
+		}
+	}
+	/* Reject incomplete extended length fields before using their value. */
+	for (literal_index = 1; literal_index < sizeof(literals[0]); literal_index++) {
+		uint32_t literal_olen = sizeof(literal_output);
+		ret = csnappy_decompress_noheader("\xfc\x00\x00\x00",
+			literal_index, literal_output, &literal_olen);
+		if (ret != CSNAPPY_E_DATA_MALFORMED) {
+			fprintf(stderr, "short literal length %u returned %d, expected %d.\n",
+				literal_index, ret, CSNAPPY_E_DATA_MALFORMED);
+			return EXIT_FAILURE;
+		}
+	}
+#endif
 	if (!(obuf = (char*)malloc(olen)))
 		handle_error("malloc");
 	if (!(ibuf = (char*)malloc(ilen)))
