@@ -175,6 +175,17 @@ int do_selftest_decompression(void)
 	uint32_t n;
 	uint32_t ilen = PAGE_SIZE + 100;
 	uint32_t olen = csnappy_max_compressed_length(ilen);
+	/* A two-byte-offset copy that ends after its first offset byte. */
+	static const char truncated_copy[] = "\x04\x64\x00\x0a\x01";
+	char truncated_output[8];
+	uint32_t truncated_olen = sizeof(truncated_output);
+	ret = csnappy_decompress_noheader(truncated_copy,
+		sizeof(truncated_copy) - 1, truncated_output, &truncated_olen);
+	if (ret != CSNAPPY_E_DATA_MALFORMED) {
+		fprintf(stderr, "truncated copy offset returned %d, expected %d.\n",
+			ret, CSNAPPY_E_DATA_MALFORMED);
+		return EXIT_FAILURE;
+	}
 	if (!(obuf = (char*)malloc(olen)))
 		handle_error("malloc");
 	if (!(ibuf = (char*)malloc(ilen)))
