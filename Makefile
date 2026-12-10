@@ -10,6 +10,8 @@ endif
 LDFLAGS = -Wl,-O1 -Wl,--no-undefined
 PREFIX := /usr
 LIBDIR := $(PREFIX)/lib
+# Change the number only when the library's ABI changes incompatibly.
+SONAME := libcsnappy.so.1
 
 all: test
 
@@ -63,10 +65,13 @@ check_unaligned_uint64_extra_cflags:
 	$(MAKE) clean
 	rm -f tmp
 
-libcsnappy.so: csnappy_compress.c csnappy_decompress.c csnappy_internal.h csnappy_internal_userspace.h
+$(SONAME): csnappy_compress.c csnappy_decompress.c csnappy_internal.h csnappy_internal_userspace.h
 	$(CC) $(CFLAGS) $(EXTRA_TEST_CFLAGS) -fPIC -DPIC -c -o csnappy_compress.o csnappy_compress.c
 	$(CC) $(CFLAGS) $(EXTRA_TEST_CFLAGS) -fPIC -DPIC -c -o csnappy_decompress.o csnappy_decompress.c
-	$(CC) $(CFLAGS) $(EXTRA_TEST_CFLAGS) $(LDFLAGS) -shared -o $@ csnappy_compress.o csnappy_decompress.o
+	$(CC) $(CFLAGS) $(EXTRA_TEST_CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(SONAME) -o $@ csnappy_compress.o csnappy_decompress.o
+
+libcsnappy.so: $(SONAME)
+	ln -sf $(SONAME) $@
 
 block_compressor: block_compressor.c libcsnappy.so
 	$(CC) -std=gnu99 -Wall -O2 -g -o $@ $< libcsnappy.so -llzo2 -lz -lrt
@@ -122,13 +127,14 @@ install: csnappy.h libcsnappy.so
 	install -d "$(DESTDIR)$(PREFIX)"/include
 	install -m 0644 csnappy.h "$(DESTDIR)$(PREFIX)"/include/
 	install -d "$(DESTDIR)$(LIBDIR)"
-	install libcsnappy.so "$(DESTDIR)$(LIBDIR)"
+	install $(SONAME) "$(DESTDIR)$(LIBDIR)"
+	ln -sf $(SONAME) "$(DESTDIR)$(LIBDIR)"/libcsnappy.so
 
 uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)"/include/csnappy.h
-	rm -f "$(DESTDIR)$(LIBDIR)"/libcsnappy.so
+	rm -f "$(DESTDIR)$(LIBDIR)"/libcsnappy.so "$(DESTDIR)$(LIBDIR)"/$(SONAME)
 
 clean:
-	rm -f *.o *_debug libcsnappy.so cl_tester
+	rm -f *.o *_debug libcsnappy.so $(SONAME) cl_tester
 
 .PHONY: .REGEN clean all

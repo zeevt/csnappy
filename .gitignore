@@ -1,3 +1,4 @@
 cl_tester
 *.o
 *.so
+*.so.*
